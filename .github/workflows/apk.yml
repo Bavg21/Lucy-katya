@@ -1,6 +1,8 @@
 name: APK
 
-on: [push, workflow_dispatch]
+on:
+  push:
+  workflow_dispatch:
 
 jobs:
   build:
@@ -24,39 +26,38 @@ jobs:
       - name: Extraer y compilar
         shell: bash
         run: |
-          set -o pipefail
+          set -euo pipefail
+
+          test -f lucy-android-github-repo.zip || {
+            echo "No se encontró lucy-android-github-repo.zip en la raíz del repositorio."
+            exit 1
+          }
+
+          rm -rf lucy-src
+          mkdir -p lucy-src
+          unzip -q -o lucy-android-github-repo.zip -d lucy-src
+
+          PROJECT_FILE="$(find lucy-src -type f \( -name settings.gradle -o -name settings.gradle.kts \) | head -n 1)"
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "No se encontró settings.gradle ni settings.gradle.kts dentro del ZIP."
+            exit 1
+          fi
+
+          PROJECT_DIR="$(dirname "$PROJECT_FILE")"
+          echo "Directorio del proyecto: $PROJECT_DIR"
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
+
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          fi
 
           {
-            test -f lucy-android-github-repo.zip || {
-              echo "No se encontró lucy-android-github-repo.zip en la raíz del repositorio."
-              exit 1
-            }
-
-            mkdir -p lucy-src
-            unzip -o lucy-android-github-repo.zip -d lucy-src
-
-            PROJECT_FILE="$(find lucy-src -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
-            if [ -z "$PROJECT_FILE" ]; then
-              echo "No se encontró settings.gradle ni settings.gradle.kts dentro del ZIP."
-              exit 1
-            fi
-
-            PROJECT_DIR="$(dirname "$PROJECT_FILE")"
-            echo "Directorio del proyecto: $PROJECT_DIR"
-            printf 'sdk.dir=%s\n' "$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
-
-            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-            if [ -x "$SDKMANAGER" ]; then
-              yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-            fi
-
-            cd "$PROJECT_DIR"
-
-            if [ -f ./gradlew ]; then
-              chmod +x ./gradlew
-              ./gradlew assembleSideloadDebug --stacktrace --info
+            if [ -f "$PROJECT_DIR/gradlew" ]; then
+              chmod +x "$PROJECT_DIR/gradlew"
+              (cd "$PROJECT_DIR" && ./gradlew assembleSideloadDebug --stacktrace)
             else
-              gradle assembleSideloadDebug --stacktrace --info
+              (cd "$PROJECT_DIR" && gradle assembleSideloadDebug --stacktrace)
             fi
           } 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
 
