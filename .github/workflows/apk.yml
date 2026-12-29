@@ -13,11 +13,17 @@ jobs:
         with:
           gradle-version: '8.7'
       - run: |
+          set -o pipefail
           mkdir -p lucy-src
           unzip -o lucy-android-github-repo.zip -d lucy-src
           cd lucy-src
-          gradle assembleSideloadDebug
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          gradle assembleSideloadDebug --stacktrace --info 2>&1 | tee ../build.log
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: Lucy-apk
-          path: lucy-src/app/build/outputs/apk/sideload/debug/*.apk
+          name: Lucy-build-output
+          path: |
+            lucy-src/app/build/outputs/apk/sideload/debug/*.apk
+            build.log
